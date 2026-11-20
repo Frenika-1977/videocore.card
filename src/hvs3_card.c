@@ -383,6 +383,22 @@ static uint32_t i_capture(void *card, uint32_t dst, uint32_t pitch, uint32_t wid
     return r;
 }
 
+/* ------------------------------------------------------------------ B14: HDMI channel status ---------------
+ * DISPSTAT bits 21:16 = channel 1 (EMPTY, EUFLOW, ESLINE, ESFRAME, EOLN, COBLOW), write 1 to clear. Read by
+ * HVSRecTest / HVSLimits (19.11): 0 normally, 0x22 (EUFLOW + COBLOW) when the HDMI went black for a moment. */
+#define STAT_CH1       (0x3fu << 16)
+static uint32_t i_underflow(void *card, uint32_t clear)
+{
+    struct VC4Base *VC4Base = card;
+    struct ExecBase *SysBase = VC4Base->vc4_SysBase;
+    uint32_t s;
+    ObtainSemaphore(&VC4Base->vc4_HVS3Lock);
+    s = (rd_le(HVSR(H_DISPSTAT)) & STAT_CH1) >> 16;
+    if (clear && s) wr32le(HVSR(H_DISPSTAT), s << 16);
+    ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
+    return s;
+}
+
 void HVS3_Init(struct VC4Base *VC4Base)
 {
     struct ExecBase *SysBase = VC4Base->vc4_SysBase;
@@ -399,9 +415,9 @@ void HVS3_Init(struct VC4Base *VC4Base)
     VC4Base->vc4_HVS3Iface.set_channel = i_set_channel;
     VC4Base->vc4_HVS3Iface.status = i_status;
     VC4Base->vc4_HVS3Iface.diag = i_diag;
-    VC4Base->vc4_HVS3Iface.caps = HVS3_CAP_SCALED | HVS3_CAP_CAPTURE | HVS3_CAP_YUV | HVS3_CAP_TPZ;   /* B7 scaled, B9 capture, B10 I420, B13 TPZ */
+    VC4Base->vc4_HVS3Iface.caps = HVS3_CAP_SCALED | HVS3_CAP_CAPTURE | HVS3_CAP_YUV | HVS3_CAP_TPZ | HVS3_CAP_UFLOW;   /* B7 scaled, B9 capture, B10 I420, B13 TPZ, B14 status */
     VC4Base->vc4_HVS3Iface.capture = i_capture;
-    VC4Base->vc4_HVS3Iface.underflow = 0;
+    VC4Base->vc4_HVS3Iface.underflow = i_underflow;
     {   /* diagnostics start at zero; B5: no blank wait (NOWAIT) */
         ULONG i;
         for (i = 0; i < HVS3_D_CORE; ++i) VC4Base->vc4_HVS3Diag[i] = 0;
