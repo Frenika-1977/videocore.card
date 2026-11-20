@@ -27,6 +27,7 @@ add_executable(VideoCore.card
     src/unicam.c
     src/buddyalloc.c
     src/vblank.c
+    src/hvs3_core.c
 )
 
 target_include_directories(VideoCore.card PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
