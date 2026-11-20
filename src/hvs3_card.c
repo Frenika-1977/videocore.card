@@ -89,7 +89,7 @@ static void drain(struct VC4Base *VC4Base, uint32_t words)
 
 /* B4: wait for the vertical blank before writing DISPLIST1 (modes EXACT and
  * WINDOW, kept for comparison). Upstream spins until line == height.
- * Measured in prova F (17.11): DISPSTAT1 reads 1080 for the whole blank, so
+ * Measured in timing test F (17.11): DISPSTAT1 reads 1080 for the whole blank, so
  * both modes have the same ~0.67 ms window, and the 68k misses it ~1.5% of
  * the time (it is busy elsewhere for longer than the blank): a lost frame
  * each time, up to 66 ms per call. Counts blanks that went by unseen. */
@@ -346,7 +346,7 @@ static uint32_t i_capture(void *card, uint32_t dst, uint32_t pitch, uint32_t wid
         ctl_save = rd_le(HVSR(H_DISPCTRL));
         wr32le(HVSR(H_DISPCTRL), ctl_save & ~IRQ_CH2);                         /* channel 2 never reaches the firmware */
         wr32le(HVSR(H_DISPLIST2), copy);
-        /* B12 (Luca 18.11: the monitor is black during every capture, with or without video): the firmware gives
+        /* B12 (the monitor is black during every measured capture, with or without video): the firmware gives
          * channel 2 a COB of 2048 pixels, one line at 1920; Linux vc4 gives it at least two (3840). With one line
          * the HVS probably waits on the TXP and starves channel 1 (HDMI). Channel 0 is off on the Amiga: during the
          * capture channel 2 borrows its COB (5232 pixels), given back below. */

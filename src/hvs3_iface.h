@@ -63,10 +63,10 @@
 #define HVS3_YUV_WORDS        28u
 #define HVS3_CSC0_601         0x00f00000u   /* ITU-R BT.601, limited range (Linux SCALER_CSC*_ITR_R_601_5) */
 #define HVS3_CSC1_601         0xe73304a8u
-#define HVS3_CSC2_601         0x00066204u
-#define HVS3_CSC0_709         0x00f00000u   /* ITU-R BT.709, limited range */
-#define HVS3_CSC1_709         0xe1d4fe8du
-#define HVS3_CSC2_709         0x00087d21u
+#define HVS3_CSC2_601         0x00066604u
+#define HVS3_CSC0_709         0x00f00000u   /* ITU-R BT.709, limited range (Linux SCALER_CSC*_ITR_R_709_3) */
+#define HVS3_CSC1_709         0xf27784a8u
+#define HVS3_CSC2_709         0x00072e1du
 #define HVS3_LBM_FIRST        16384u   /* below: P96 plane and pointer (upstream) */
 #define HVS3_LBM_END          49152u   /* VC4 LBM, 48K words (Linux vc4_hvs) */
 #define HVS3_LBM_WORDS        (HVS3_LBM_END - HVS3_LBM_FIRST)
@@ -111,7 +111,7 @@ typedef struct HVS3CardIface {
      * HVS3_E_ARGUMENT, HVS3_E_LIMIT (no free LBM for the copy: fewer scaled app planes), HVS3_E_STATE (no
      * list, channel 2 busy, TXP absent), HVS3_E_TIMEOUT. */
     uint32_t (*capture)(void *card, uint32_t dst_bus, uint32_t pitch, uint32_t width, uint32_t height, uint32_t timeout_us);
-    /* Present when size >= 36 and caps & HVS3_CAP_UFLOW (card B14, prove dei limiti 19.11): the 6 status bits of
+    /* Present when size >= 36 and caps & HVS3_CAP_UFLOW (card B14): the 6 status bits of
      * HVS channel 1 (HDMI) from DISPSTAT bits 21:16 = Linux SCALER_DISPSTAT_*(1): bit 0 EMPTY, 1 EUFLOW
      * (underflow: the HVS was late for a line), 2 ESLINE, 3 ESFRAME, 4 EOLN, 5 COBLOW. They stay set until
      * cleared. clear != 0: after the read the card writes 1 to them (write 1 to clear), channel 1 only;

@@ -157,13 +157,13 @@ uint32_t hvs3_emit(HVS3Core *c, uint32_t at)
                 for (k = 12; k < 16u; ++k) c->io.write(c->io.ctx, at + k, kern);
                 lbm += HVS3_LBM_OF(sw);
             } else if (words == HVS3_YUV_WORDS) {          /* chroma is channel 0, luma channel 1 (Linux vc4) */
-                /* B13 (Luca 18.11: the small window down to 150p): per channel and axis PPF from 2/3 up, TPZ below
+                /* B13 (measured small window down to 150p): per channel and axis PPF from 2/3 up, TPZ below
                  * (Linux vc4_get_scaling_mode). PPF: 1 word (+1 context vertically); TPZ: scale + reciprocal (+1 context
                  * vertically); the 4 kernel words only if a PPF is used; CTL0 gets the modes (SCL0 chroma, SCL1 luma,
                  * 0 PPF/PPF 1 TPZ/PPF 2 PPF/TPZ 3 TPZ/TPZ) and the emitted size. */
                 uint32_t dw = w[2] & 0xffffu, dh = w[2] >> 16, sw = w[3] & 0xffffu, sh = (w[3] >> 16) & 0xfffu;
                 uint32_t cw = (sw + 1u) / 2u, chh = (sh + 1u) / 2u, kern = c->io.kernel(c->io.ctx, w[24]);
-                /* B15 (19.11, flashes of the 1:1 video of Multimedia3): a LUMA axis with source == destination is NONE,
+                /* B15 (19.11, flashes in a measured 1:1 video workload): a LUMA axis with source == destination is NONE,
                  * as Linux vc4_get_scaling_mode (chroma is never NONE: Linux forces PPF on the UV plane). Luma NONE in
                  * both axes = Linux is_unity: CTL0 UNITY, no POS1 word, SCL1 = 0, no luma scaling words; the LBM word
                  * stays (chroma is scaled vertically). t[j]: 0 PPF, 1 TPZ, 2 NONE. Same modes as Linux vc4_get_scl_field. */
