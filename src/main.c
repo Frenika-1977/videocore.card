@@ -33,6 +33,7 @@
 #include "unicam.h"
 #include "buddyalloc.h"
 #include "vblank.h"
+#include "hvs3_card.h"
 
 int __attribute__((no_reorder)) _start()
 {
@@ -287,7 +288,6 @@ static int FindCard(REGARG(struct BoardInfo* bi, "a0"), REGARG(struct VC4Base *V
     bug("[VC] Physical display size: %ld x %ld\n", (ULONG)VC4Base->vc4_DispSize.width, (ULONG)VC4Base->vc4_DispSize.height);
 
     VC4Base->vc4_ActivePlane = -1;
-    VC4Base->vc4_RetireCount = 0;
 
     VC4Base->vc4_VideoCore6 = 0;
 
@@ -359,6 +359,7 @@ static void vc4_Task()
 
                     switch (vmsg->cmd) {
                         case VCMD_SET_KERNEL:
+                            ObtainSemaphore(&VC4Base->vc4_HVS3Lock);   /* HVS3: allocator and list, one at a time */
                             new_scaling_kernel = BuddyAlloc(VC4Base, 11);
                             kernel_start = BUDDY_OFFSET(new_scaling_kernel);
 
@@ -391,6 +392,7 @@ static void vc4_Task()
                             }
                             BuddyFree(VC4Base, VC4Base->vc4_ScalingKernel);
                             VC4Base->vc4_ScalingKernel = new_scaling_kernel;
+                            ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
 
                             break;
                         
@@ -410,6 +412,7 @@ static void vc4_Task()
                             break;
 
                         case VCMD_SET_SCALER:
+                            ObtainSemaphore(&VC4Base->vc4_HVS3Lock);   /* HVS3: one writer at a time */
                             // Wait for vertical blank before updating the display list
                             do { asm volatile("nop"); } while((LE32(*stat) & 0xfff) != VC4Base->vc4_DispSize.height);
 
@@ -438,6 +441,7 @@ static void vc4_Task()
                                 VC4Base->vc4_ShMouseScale[1] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[10], val);
                             }
+                            ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
                             break;
                         
                         case VCMD_GET_PHASE:
@@ -450,6 +454,7 @@ static void vc4_Task()
                             break;
 
                         case VCMD_SET_PHASE:
+                            ObtainSemaphore(&VC4Base->vc4_HVS3Lock);   /* HVS3: one writer at a time */
                             // Wait for vertical blank before updating the display list
                             do { asm volatile("nop"); } while((LE32(*stat) & 0xfff) != VC4Base->vc4_DispSize.height);
 
@@ -478,9 +483,11 @@ static void vc4_Task()
                                 VC4Base->vc4_ShMouseScale[1] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[10], val);
                             }
+                            ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
                             break;
                         
                         case VCMD_UPDATE_UNICAM_DL:
+                            ObtainSemaphore(&VC4Base->vc4_HVS3Lock);   /* HVS3: allocator, one at a time */
                             {
                                 /* Check if unicam.resource is there and the version is right */
                                 APTR UnicamBase = VC4Base->vc4_UnicamBase;
@@ -506,6 +513,7 @@ static void vc4_Task()
                                     VC4Base->vc4_UnicamDL = idx;
                                 }
                             }
+                            ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
                             break;
                     }
                 }
@@ -1154,6 +1162,7 @@ struct VC4Base * vc4_Init(REGARG(struct VC4Base *base, "d0"), REGARG(BPTR seglis
     VC4Base->vc4_SysBase = SysBase;
     VC4Base->vc4_LibNode.LibBase.lib_Revision = VC4CARD_REVISION;
     VC4Base->vc4_Enabled = -1;
+    HVS3_Init(VC4Base);
 
     return VC4Base;
 }
@@ -1165,6 +1174,7 @@ static uint32_t vc4_functions[] = {
     (uint32_t)ExtFunc,
     (uint32_t)FindCard,
     (uint32_t)InitCard,
+    (uint32_t)HVS3_GetInterface,  /* -42, HVS3 */
     -1
 };
 

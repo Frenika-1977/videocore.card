@@ -10,6 +10,8 @@
 #include <stdint.h>
 
 #include "boardinfo.h"
+#include <exec/semaphores.h>
+#include "hvs3_core.h"
 
 #define STR(s) #s
 #define XSTR(s) STR(s)
@@ -126,15 +128,15 @@ struct VC4Base {
     volatile ULONG          vc4_SpriteWord;
     volatile UBYTE          vc4_SpritePending;
 
-    /* Display lists replaced by SetPanning, freed once the HVS no longer reads them */
-    ULONG                   vc4_RetireList[8];
-    ULONG                   vc4_RetireTime[8];
-    UBYTE                   vc4_RetireFrame[8];
-    UBYTE                   vc4_RetireCount;
-
-    /* HVS3 C8: RAM shadows of the scaling words SET_SCALER / SET_PHASE rewrite in place */
-    ULONG                   vc4_ShPlaneScale[2];
+    /* HVS3 (hvs3_card.c): the card is the only writer of the display list */
+    struct SignalSemaphore  vc4_HVS3Lock;       /* SetPanning, app channels, in-place updates */
+    APTR                    vc4_LastBoard;      /* BoardInfo of the last SetPanning */
+    ULONG                   vc4_ShPlaneScale[2];/* C8: shadows of words rewritten in place */
     ULONG                   vc4_ShMouseScale[2];
+    HVS3CardIface           vc4_HVS3Iface;
+    HVS3Core                vc4_HVS3;
+    ULONG                   vc4_HVS3Diag[HVS3_D_CORE];  /* B4: timing diagnostics */
+    ULONG                   vc4_HVS3SmoothKernel;       /* B7: Mitchell kernel for scaled app planes (0 = not yet) */
 };
 
 void bug(const char * restrict format, ...);
