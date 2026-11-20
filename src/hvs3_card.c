@@ -16,6 +16,8 @@
 #include "hvs3_card.h"
 
 #define DISPLIST_SRAM ((volatile uint32_t *)0xf2402000)
+volatile uint32_t *hvs3_sram_shadow __attribute__((section(".data"))) = 0;      /* B11, see wr32le */
+#define SHADOW(w) (hvs3_sram_shadow[(w) & 0xfffu])
 #define HVS_DISPSTAT1 ((volatile uint32_t *)(0xf2400000 + SCALER_DISPSTAT1))
 #define SYSTIMER_CLO  ((volatile uint32_t *)0xf2003004)
 
@@ -255,12 +257,139 @@ static void i_status(void *card, uint32_t *shown, uint32_t *retired, uint32_t *f
 }
 
 
+/* ------------------------------------------------------------------ B9: capture through channel 2 + TXP ---
+ * Registers from Linux vc4_regs.h / vc4_txp.c; addresses checked on the Amiga by TXPProbe (17.11.2026: TXP
+ * signature 0x54 v1 at 0xf2004000, channel 2 disabled with its COB 0..2044, channel 1 = HDMI). */
+#define HVSR(o)        ((volatile uint32_t *)(0xf2400000u + (o)))
+#define H_DISPCTRL     0x00u
+#define H_DISPSTAT     0x04u
+#define H_DISPLIST1    0x24u
+#define H_DISPLIST2    0x28u
+#define H_DISPCTRL2    0x60u
+#define H_DISPBKGND2   0x64u
+#define H_DISPSTAT2    0x68u
+#define H_DISPCTRL0    0x40u
+#define H_DISPBASE0    0x4cu
+#define H_DISPBASE2    0x6cu          /* COB of a channel: base [15:0], top [31:16] (TXPProbe 17.11) */
+#define CH_ENABLE      (1u << 31)
+#define CH_RESET       (1u << 30)
+#define CH_ONESHOT     (1u << 29)
+#define BK_AUTOHS      (1u << 31)
+#define BK_FILL        (1u << 24)
+#define IRQ_CH2        ((1u << 3) | (1u << 11) | (1u << 12) | (1u << 15))   /* DISPEIRQ(2) DSPEIEOF(2) DSPEIEOLN(2) DSPEISLUR(2) */
+#define STAT_CH2       (0x3fu << 24)                                        /* DISPSTAT IRQMASK(2), write 1 to clear */
+#define TXPR(o)        ((volatile uint32_t *)(0xf2004000u + (o)))
+#define T_PTR          0x00u
+#define T_PITCH        0x04u
+#define T_DIM          0x08u
+#define T_CTRL         0x0cu
+#define T_PROGRESS     0x10u
+#define T_GO           (1u << 0)
+#define T_BUSY         (1u << 1)
+#define T_ABORT        (1u << 14)
+#define T_ALPHA        (1u << 20)
+#define T_BYTES        (0xfu << 16)
+#define T_ARGB8888     (13u << 8)
+
+static uint32_t rd_le(volatile uint32_t *a) { return LE32(*a); }
+
+/* the list on screen: words up to and including END, plus the 3 pointer palette words that follow it */
+static uint32_t list_words(uint32_t at)
+{
+    uint32_t i = 0, w;
+    while (at + i < 0x1000u && i < 0x800u) {
+        w = SHADOW(at + i);                                         /* B11: the RAM copy, never the SRAM */
+        if (w & 0x80000000u) return i + 1u + 3u;                    /* END + palette */
+        if (!(w >> 24 & 63u)) return 0;
+        i += w >> 24 & 63u;
+    }
+    return 0;
+}
+
+static uint32_t i_capture(void *card, uint32_t dst, uint32_t pitch, uint32_t width, uint32_t height, uint32_t timeout_us)
+{
+    struct VC4Base *VC4Base = card;
+    struct ExecBase *SysBase = VC4Base->vc4_SysBase;
+    HVS3Core *c = &VC4Base->vc4_HVS3;
+    uint32_t src, n, i, copy, at, lbm, ctl_save, base2_save = 0, big_cob = 0, r = 0, t0, seen = 0, lines;
+    ULONG handle;
+    if (!dst || (pitch & 15u) || pitch < width * 4u || width != VC4Base->vc4_DispSize.width || height != VC4Base->vc4_DispSize.height)
+        return HVS3_ERROR | HVS3_E_ARGUMENT;
+    if ((rd_le(TXPR(T_CTRL)) >> 24) != 0x54u) return HVS3_ERROR | HVS3_E_STATE;          /* no TXP */
+    ObtainSemaphore(&VC4Base->vc4_HVS3Lock);
+    if (!hvs3_sram_shadow || VC4Base->vc4_UnicamVisible || (rd_le(HVSR(H_DISPCTRL2)) & CH_ENABLE)) { ReleaseSemaphore(&VC4Base->vc4_HVS3Lock); return HVS3_ERROR | HVS3_E_STATE; }   /* B11: Unicam writes its list itself (no copy) */
+    src = rd_le(HVSR(H_DISPLIST1)) & 0xfffu;
+    if (!(n = list_words(src)) || (handle = BuddyAlloc(VC4Base, (UWORD)n)) == (ULONG)-1) {
+        ReleaseSemaphore(&VC4Base->vc4_HVS3Lock); return HVS3_ERROR | HVS3_E_STATE;
+    }
+    copy = BUDDY_OFFSET(handle);
+    for (i = 0; i < n; ++i) wr32le(&DISPLIST_SRAM[copy + i], SHADOW(src + i));
+    /* scaled records of the copy get free LBM (after the app planes); palette pointers into the list follow it */
+    lbm = HVS3_LBM_FIRST + c->ch_lbm[0] + c->ch_lbm[1];        /* B7: app LBM from HVS3_LBM_FIRST */
+    for (at = 0; at < n; ) {
+        uint32_t w0 = SHADOW(copy + at), words = w0 >> 24 & 63u, fmt = w0 & 15u;
+        if (w0 & 0x80000000u || !words) break;
+        if (fmt == 13u && words > 8u) {                        /* palette: [8] = 0xc0000000 | (sram word << 2) */
+            uint32_t p = SHADOW(copy + at + 8u), pw = (p & 0x3fffu) >> 2;
+            if (pw >= src && pw < src + n) wr32le(&DISPLIST_SRAM[copy + at + 8u], (p & ~0x3fffu) | ((pw - src + copy) << 2));
+        }
+        if ((fmt == 8u || !(w0 & (1u << 4))) && words >= 16u) { /* scaled: LBM after pitch (and palette); B15: I420 always */
+            uint32_t u = fmt == 8u && (w0 & (1u << 4)) ? 1u : 0u;   /* B15: I420 with luma 1:1 (UNITY) has no POS1 word */
+            uint32_t sw = SHADOW(copy + at + 3u - u) & 0xfffu, k = fmt == 8u ? 17u - u : 8u + (fmt == 13u);   /* B13: I420 by its format (its size varies) */
+            if (lbm + HVS3_LBM_OF(sw) > HVS3_LBM_END) { r = HVS3_ERROR | HVS3_E_LIMIT; break; }
+            wr32le(&DISPLIST_SRAM[copy + at + k], lbm);
+            lbm += HVS3_LBM_OF(sw);
+        }
+        at += words;
+    }
+    if (!r) {
+        ctl_save = rd_le(HVSR(H_DISPCTRL));
+        wr32le(HVSR(H_DISPCTRL), ctl_save & ~IRQ_CH2);                         /* channel 2 never reaches the firmware */
+        wr32le(HVSR(H_DISPLIST2), copy);
+        /* B12 (Luca 18.11: the monitor is black during every capture, with or without video): the firmware gives
+         * channel 2 a COB of 2048 pixels, one line at 1920; Linux vc4 gives it at least two (3840). With one line
+         * the HVS probably waits on the TXP and starves channel 1 (HDMI). Channel 0 is off on the Amiga: during the
+         * capture channel 2 borrows its COB (5232 pixels), given back below. */
+        base2_save = rd_le(HVSR(H_DISPBASE2));
+        if (!(rd_le(HVSR(H_DISPCTRL0)) & CH_ENABLE)) {
+            uint32_t b0 = rd_le(HVSR(H_DISPBASE0));
+            if ((b0 >> 16 & 0xffffu) > (b0 & 0xffffu) + 2u * width) { wr32le(HVSR(H_DISPBASE2), b0); big_cob = 1; }
+        }
+        wr32le(HVSR(H_DISPCTRL2), 0); wr32le(HVSR(H_DISPCTRL2), CH_RESET); wr32le(HVSR(H_DISPCTRL2), 0);
+        wr32le(HVSR(H_DISPBKGND2), BK_AUTOHS | BK_FILL);                       /* black where nothing is drawn */
+        wr32le(HVSR(H_DISPCTRL2), CH_ENABLE | (width << 12) | height | CH_ONESHOT);
+        wr32le(TXPR(T_PTR), dst); wr32le(TXPR(T_PITCH), pitch); wr32le(TXPR(T_DIM), width | (height << 16));
+        wr32le(TXPR(T_CTRL), T_GO | T_ARGB8888 | T_BYTES | T_ALPHA);
+        t0 = usec_now();
+        for (;;) {                                                             /* busy -> idle with all lines */
+            uint32_t ctl = rd_le(TXPR(T_CTRL));
+            lines = rd_le(TXPR(T_PROGRESS));
+            if (ctl & T_BUSY) seen = 1;
+            if ((seen || lines) && !(ctl & T_BUSY) && !(ctl & T_GO)) break;
+            if (usec_now() - t0 > (timeout_us ? timeout_us : 200000u)) { r = HVS3_ERROR | HVS3_E_TIMEOUT; break; }
+        }
+        if (rd_le(TXPR(T_CTRL)) & T_BUSY) {                                    /* stop a frame still running */
+            wr32le(TXPR(T_CTRL), T_ABORT);
+            t0 = usec_now(); while ((rd_le(TXPR(T_CTRL)) & T_BUSY) && usec_now() - t0 < 20000u) ;
+        }
+        wr32le(HVSR(H_DISPCTRL2), CH_RESET); wr32le(HVSR(H_DISPCTRL2), 0);
+        if (big_cob) wr32le(HVSR(H_DISPBASE2), base2_save);                    /* B12: the COB back */
+        wr32le(HVSR(H_DISPSTAT), STAT_CH2);                                    /* channel 2 status only */
+        wr32le(HVSR(H_DISPCTRL), ctl_save);
+        if (!r) r = lines;
+    }
+    BuddyFree(VC4Base, handle);
+    ReleaseSemaphore(&VC4Base->vc4_HVS3Lock);
+    return r;
+}
+
 void HVS3_Init(struct VC4Base *VC4Base)
 {
     struct ExecBase *SysBase = VC4Base->vc4_SysBase;
     HVS3CoreIO io;
     io.ctx = VC4Base; io.write = c_write; io.buddy_free = c_buddy_free; io.kernel = c_kernel;
     VC4Base->vc4_HVS3SmoothKernel = 0;
+    if (!hvs3_sram_shadow) hvs3_sram_shadow = AllocMem(0x4000, MEMF_FAST | MEMF_CLEAR);   /* B11: 16 KB, kept */
     hvs3_init(&VC4Base->vc4_HVS3, &io, 0, 0);
     InitSemaphore(&VC4Base->vc4_HVS3Lock);
     VC4Base->vc4_LastBoard = NULL;
@@ -270,8 +399,8 @@ void HVS3_Init(struct VC4Base *VC4Base)
     VC4Base->vc4_HVS3Iface.set_channel = i_set_channel;
     VC4Base->vc4_HVS3Iface.status = i_status;
     VC4Base->vc4_HVS3Iface.diag = i_diag;
-    VC4Base->vc4_HVS3Iface.caps = HVS3_CAP_SCALED | HVS3_CAP_YUV | HVS3_CAP_TPZ;   /* B7 scaled, B10 I420, B13 TPZ */
-    VC4Base->vc4_HVS3Iface.capture = 0;
+    VC4Base->vc4_HVS3Iface.caps = HVS3_CAP_SCALED | HVS3_CAP_CAPTURE | HVS3_CAP_YUV | HVS3_CAP_TPZ;   /* B7 scaled, B9 capture, B10 I420, B13 TPZ */
+    VC4Base->vc4_HVS3Iface.capture = i_capture;
     VC4Base->vc4_HVS3Iface.underflow = 0;
     {   /* diagnostics start at zero; B5: no blank wait (NOWAIT) */
         ULONG i;

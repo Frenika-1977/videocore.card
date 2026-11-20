@@ -147,9 +147,15 @@ static inline uint64_t LE64(uint64_t x) { return __builtin_bswap64(x); }
 static inline uint32_t LE32(uint32_t x) { return __builtin_bswap32(x); }
 static inline uint16_t LE16(uint16_t x) { return __builtin_bswap16(x); }
 
+/* B11: a RAM copy of every word the card writes into the HVS display list SRAM (0xf2402000, 4096 words), so that
+ * the capture never reads the SRAM while the HVS scans it out (PiStorm32 channel 18.11: reads of the HVS SRAM during
+ * active scanout are not reliable; suspected cause of capture error 5 and of the 17.11 crash). NULL until HVS3_Init. */
+extern volatile uint32_t *hvs3_sram_shadow;
 static inline void wr32le(volatile uint32_t *addr, uint32_t value) {
+    uint32_t o = (uint32_t)addr - 0xf2402000u;
     *addr = LE32(value);
     asm volatile("nop");
+    if (o < 0x4000u && hvs3_sram_shadow) hvs3_sram_shadow[o >> 2] = value;
 }
 
 enum hvs_pixel_format {
