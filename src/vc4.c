@@ -644,12 +644,14 @@ void SetPanning(REGARG(struct BoardInfo *b, "a0"), REGARG(UBYTE *addr, "a1"),
             // LMB address - just behind LMB of main plane
             wr32le(&displist[cnt++], 16 * b->ModeInfo->Width / 2);
 
-            // Write PPF Scaling
-            wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+            // Write PPF Scaling (HVS3 C8: shadows of MouseCoord[9], [10])
+            VC4Base->vc4_ShMouseScale[0] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             if (b->ModeInfo->Flags & GMF_DOUBLESCAN)
-                wr32le(&displist[cnt++], ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShMouseScale[1] = ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             else
-                wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShMouseScale[1] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
+            wr32le(&displist[cnt++], VC4Base->vc4_ShMouseScale[0]);
+            wr32le(&displist[cnt++], VC4Base->vc4_ShMouseScale[1]);
             wr32le(&displist[cnt++], 0); // Scratch written by HVS
 
             ULONG unity_kernel = BUDDY_OFFSET(VC4Base->vc4_UnityKernel);
@@ -716,11 +718,14 @@ void SetPanning(REGARG(struct BoardInfo *b, "a0"), REGARG(UBYTE *addr, "a1"),
             VC4Base->vc4_PlaneScalerX = &displist[cnt];
             VC4Base->vc4_PlaneScalerY = &displist[cnt+1];
 
-            wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+            /* HVS3 C8: keep the words rewritten in place in RAM shadows */
+            VC4Base->vc4_ShPlaneScale[0] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             if (b->ModeInfo->Flags & GMF_DOUBLESCAN)
-                wr32le(&displist[cnt++], ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShPlaneScale[1] = ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             else
-                wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShPlaneScale[1] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
+            wr32le(&displist[cnt++], VC4Base->vc4_ShPlaneScale[0]);
+            wr32le(&displist[cnt++], VC4Base->vc4_ShPlaneScale[1]);
             wr32le(&displist[cnt++], 0); // Scratch written by HVS
 
             ULONG kernel_start = BUDDY_OFFSET(VC4Base->vc4_ScalingKernel);
@@ -761,12 +766,14 @@ void SetPanning(REGARG(struct BoardInfo *b, "a0"), REGARG(UBYTE *addr, "a1"),
             // LMB address - just behind LMB of main plane
             wr32le(&displist[cnt++], 16 * b->ModeInfo->Width / 2);
 
-            // Write PPF Scaling
-            wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+            // Write PPF Scaling (HVS3 C8: shadows of MouseCoord[9], [10])
+            VC4Base->vc4_ShMouseScale[0] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             if (b->ModeInfo->Flags & GMF_DOUBLESCAN)
-                wr32le(&displist[cnt++], ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShMouseScale[1] = ((scale << 7) & ~0xff) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
             else
-                wr32le(&displist[cnt++], (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase);
+                VC4Base->vc4_ShMouseScale[1] = (scale << 8) | VC4Base->vc4_Scaler | VC4Base->vc4_Phase;
+            wr32le(&displist[cnt++], VC4Base->vc4_ShMouseScale[0]);
+            wr32le(&displist[cnt++], VC4Base->vc4_ShMouseScale[1]);
             wr32le(&displist[cnt++], 0); // Scratch written by HVS
 
             // Write scaling kernel offset in dlist

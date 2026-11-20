@@ -131,6 +131,10 @@ struct VC4Base {
     ULONG                   vc4_RetireTime[8];
     UBYTE                   vc4_RetireFrame[8];
     UBYTE                   vc4_RetireCount;
+
+    /* HVS3 C8: RAM shadows of the scaling words SET_SCALER / SET_PHASE rewrite in place */
+    ULONG                   vc4_ShPlaneScale[2];
+    ULONG                   vc4_ShMouseScale[2];
 };
 
 void bug(const char * restrict format, ...);

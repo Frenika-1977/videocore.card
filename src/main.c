@@ -402,7 +402,7 @@ static void vc4_Task()
                         
                         case VCMD_GET_SCALER:
                             if (VC4Base->vc4_PlaneScalerX) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerX);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[0];   /* HVS3 C8: no SRAM read */
                                 vmsg->GetScaler.val = (val >> 30) & 3;
                             }
                             else
@@ -413,31 +413,36 @@ static void vc4_Task()
                             // Wait for vertical blank before updating the display list
                             do { asm volatile("nop"); } while((LE32(*stat) & 0xfff) != VC4Base->vc4_DispSize.height);
 
+                            /* HVS3 C8: read-modify-write on the RAM shadows, never on the SRAM */
                             if (VC4Base->vc4_PlaneScalerX) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerX);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[0];
                                 val = (val & 0x3fffffff) | (vmsg->SetScaler.val << 30);
+                                VC4Base->vc4_ShPlaneScale[0] = val;
                                 wr32le(VC4Base->vc4_PlaneScalerX, val);
                             }
                             if (VC4Base->vc4_PlaneScalerY) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerY);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[1];
                                 val = (val & 0x3fffffff) | (vmsg->SetScaler.val << 30);
+                                VC4Base->vc4_ShPlaneScale[1] = val;
                                 wr32le(VC4Base->vc4_PlaneScalerY, val);
                             }
 
                             if (VC4Base->vc4_ScaleX != 0x10000) {
-                                ULONG val = LE32(VC4Base->vc4_MouseCoord[9]);
+                                ULONG val = VC4Base->vc4_ShMouseScale[0];
                                 val = (val & 0x3fffffff) | (vmsg->SetScaler.val << 30);
+                                VC4Base->vc4_ShMouseScale[0] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[9], val);
 
-                                val = LE32(VC4Base->vc4_MouseCoord[10]);
+                                val = VC4Base->vc4_ShMouseScale[1];
                                 val = (val & 0x3fffffff) | (vmsg->SetScaler.val << 30);
+                                VC4Base->vc4_ShMouseScale[1] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[10], val);
                             }
                             break;
                         
                         case VCMD_GET_PHASE:
                             if (VC4Base->vc4_PlaneScalerX) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerX);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[0];   /* HVS3 C8: no SRAM read */
                                 vmsg->GetPhase.val = val & 0xff;
                             }
                             else
@@ -448,24 +453,29 @@ static void vc4_Task()
                             // Wait for vertical blank before updating the display list
                             do { asm volatile("nop"); } while((LE32(*stat) & 0xfff) != VC4Base->vc4_DispSize.height);
 
+                            /* HVS3 C8: read-modify-write on the RAM shadows, never on the SRAM */
                             if (VC4Base->vc4_PlaneScalerX) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerX);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[0];
                                 val = (val & 0xffffff00) | (vmsg->SetPhase.val & 0xff);
+                                VC4Base->vc4_ShPlaneScale[0] = val;
                                 wr32le(VC4Base->vc4_PlaneScalerX, val);
                             }
                             if (VC4Base->vc4_PlaneScalerY) {
-                                ULONG val = LE32(*VC4Base->vc4_PlaneScalerY);
+                                ULONG val = VC4Base->vc4_ShPlaneScale[1];
                                 val = (val & 0xffffff00) | (vmsg->SetPhase.val & 0xff);
+                                VC4Base->vc4_ShPlaneScale[1] = val;
                                 wr32le(VC4Base->vc4_PlaneScalerY, val);
                             }
 
                             if (VC4Base->vc4_ScaleX != 0x10000) {
-                                ULONG val = LE32(VC4Base->vc4_MouseCoord[9]);
+                                ULONG val = VC4Base->vc4_ShMouseScale[0];
                                 val = (val & 0xffffff00) | (vmsg->SetPhase.val & 0xff);
+                                VC4Base->vc4_ShMouseScale[0] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[9], val);
 
-                                val = LE32(VC4Base->vc4_MouseCoord[10]);
+                                val = VC4Base->vc4_ShMouseScale[1];
                                 val = (val & 0xffffff00) | (vmsg->SetPhase.val & 0xff);
+                                VC4Base->vc4_ShMouseScale[1] = val;
                                 wr32le(&VC4Base->vc4_MouseCoord[10], val);
                             }
                             break;
